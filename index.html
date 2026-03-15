@@ -1,0 +1,2366 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>旅行路径规划器 - 百度地图版</title>
+    <!-- 百度地图 API -->
+    <script src="https://api.map.baidu.com/api?v=3.0&ak=lR4F9cUWrVT1Ud1W2HGAuN5aCYBSDDmk&s=1"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+            background: #f0f2f5;
+            height: 100vh;
+            overflow: hidden;
+        }
+
+        .container {
+            display: flex;
+            height: 100vh;
+        }
+
+        /* 左侧面板 */
+        .sidebar {
+            width: 400px;
+            background: #fff;
+            box-shadow: 2px 0 8px rgba(0,0,0,0.1);
+            display: flex;
+            flex-direction: column;
+            z-index: 1000;
+        }
+
+        .header {
+            padding: 20px;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+        }
+
+        .header h1 {
+            font-size: 20px;
+            margin-bottom: 12px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .search-filters {
+            display: flex;
+            gap: 8px;
+        }
+
+        .city-filter {
+            width: 100px;
+            flex-shrink: 0;
+        }
+
+        .city-filter input {
+            width: 100%;
+            padding: 10px 12px;
+            border: none;
+            border-radius: 8px;
+            font-size: 14px;
+            outline: none;
+            background: rgba(255,255,255,0.9);
+        }
+
+        .city-filter input::placeholder {
+            color: #999;
+        }
+
+        .search-box {
+            flex: 1;
+            display: flex;
+            gap: 8px;
+        }
+
+        .search-box input {
+            flex: 1;
+            padding: 10px 14px;
+            border: none;
+            border-radius: 8px;
+            font-size: 14px;
+            outline: none;
+        }
+
+        .search-box button {
+            padding: 10px 16px;
+            background: rgba(255,255,255,0.9);
+            color: #667eea;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            font-weight: 600;
+            transition: all 0.3s;
+        }
+
+        .search-box button:hover {
+            background: #fff;
+        }
+
+        .search-box button:disabled {
+            opacity: 0.6;
+            cursor: not-allowed;
+        }
+
+        .search-results {
+            max-height: 200px;
+            overflow-y: auto;
+            background: #fff;
+            border-radius: 8px;
+            margin-top: 10px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+        }
+
+        .search-result-item {
+            padding: 12px 15px;
+            cursor: pointer;
+            border-bottom: 1px solid #f0f0f0;
+            transition: all 0.2s;
+        }
+
+        .search-result-item:hover {
+            background: #f5f5f5;
+        }
+
+        .search-result-item:last-child {
+            border-bottom: none;
+        }
+
+        .result-name {
+            font-weight: 500;
+            color: #333;
+            margin-bottom: 4px;
+            font-size: 14px;
+        }
+
+        .result-address {
+            font-size: 12px;
+            color: #999;
+        }
+
+        /* 点位列表 */
+        .points-section {
+            flex: 1;
+            overflow-y: auto;
+            padding: 15px;
+        }
+
+        .section-title {
+            font-size: 14px;
+            color: #666;
+            margin-bottom: 12px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .section-title span:last-child {
+            font-size: 12px;
+            color: #999;
+        }
+
+        .points-list {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+
+        .point-card {
+            background: #fff;
+            border: 2px solid #e8e8e8;
+            border-radius: 12px;
+            padding: 14px;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            cursor: grab;
+            transition: all 0.3s;
+            position: relative;
+        }
+
+        .point-card:hover {
+            border-color: #667eea;
+            box-shadow: 0 2px 8px rgba(102, 126, 234, 0.15);
+        }
+
+        .point-card.dragging {
+            opacity: 0.5;
+            cursor: grabbing;
+        }
+
+        .point-number {
+            width: 32px;
+            height: 32px;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: 700;
+            font-size: 14px;
+            flex-shrink: 0;
+        }
+
+        .point-anchor {
+            width: 28px;
+            height: 28px;
+            border: none;
+            background: transparent;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 16px;
+            transition: all 0.2s;
+            flex-shrink: 0;
+        }
+
+        .point-anchor:hover {
+            transform: scale(1.1);
+        }
+
+        /* 已锚定状态 - 深蓝色实心锁 */
+        .point-anchor.anchored {
+            color: #4a3f9f;
+            font-size: 18px;
+            font-weight: bold;
+        }
+
+        .point-anchor.anchored::before {
+            content: '🔒';
+            filter: contrast(1.2);
+        }
+
+        /* 未锚定状态 - 浅灰色虚开锁，锁口缝隙大 */
+        .point-anchor:not(.anchored) {
+            color: #e0e0e0;
+            font-size: 18px;
+            opacity: 0.6;
+        }
+
+        .point-anchor:not(.anchored)::before {
+            content: '🔓';
+            filter: contrast(0.5) brightness(1.3);
+            opacity: 0.8;
+        }
+
+        /* 停留时间 */
+        .point-stay {
+            display: flex;
+            align-items: center;
+            gap: 4px;
+            font-size: 12px;
+            color: #666;
+            background: #f8f9fa;
+            padding: 6px 10px;
+            border-radius: 8px;
+            border: 1px solid #e8e8e8;
+            flex-shrink: 0;
+        }
+
+        .point-stay label {
+            white-space: nowrap;
+            font-size: 11px;
+            color: #999;
+        }
+
+        .point-stay input {
+            width: 45px;
+            padding: 4px 6px;
+            border: 1px solid #d9d9d9;
+            border-radius: 4px;
+            font-size: 13px;
+            text-align: center;
+            outline: none;
+        }
+
+        .point-stay input:focus {
+            border-color: #667eea;
+        }
+
+        .point-stay span {
+            font-size: 11px;
+            color: #999;
+        }
+
+        .point-info {
+            flex: 1;
+            min-width: 0;
+        }
+
+        .point-name {
+            font-weight: 500;
+            color: #333;
+            margin-bottom: 4px;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            font-size: 15px;
+        }
+
+        .point-address {
+            font-size: 12px;
+            color: #999;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .point-actions {
+            display: flex;
+            gap: 6px;
+        }
+
+        .point-actions button {
+            width: 28px;
+            height: 28px;
+            border: none;
+            background: #f5f5f5;
+            border-radius: 6px;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 14px;
+            transition: all 0.2s;
+        }
+
+        .point-actions button:hover {
+            background: #ff4d4f;
+            color: white;
+        }
+
+        /* 路线段 */
+        .route-segment {
+            display: flex;
+            align-items: center;
+            padding: 0 20px;
+            margin: -4px 0;
+            position: relative;
+        }
+
+        .route-line {
+            flex: 1;
+            height: 3px;
+            background: #e8e8e8;
+            margin: 0 12px;
+            position: relative;
+            border-radius: 2px;
+        }
+
+        .route-line.has-route {
+            background: linear-gradient(90deg, #52c41a, #73d13d);
+        }
+
+        .route-info {
+            font-size: 12px;
+            color: #666;
+            background: #f5f5f5;
+            padding: 6px 14px;
+            border-radius: 20px;
+            white-space: nowrap;
+            cursor: pointer;
+            transition: all 0.2s;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            border: 1px solid transparent;
+        }
+
+        .route-info:hover {
+            background: #667eea;
+            color: white;
+            border-color: #667eea;
+        }
+
+        .transport-icon {
+            font-size: 14px;
+        }
+
+        /* 底部工具栏 */
+        .toolbar {
+            padding: 16px 20px;
+            border-top: 1px solid #e8e8e8;
+            background: #fafafa;
+        }
+
+        .settings-panel {
+            margin-bottom: 12px;
+            padding: 12px;
+            background: #fff;
+            border-radius: 10px;
+            border: 1px solid #e8e8e8;
+        }
+
+        .setting-item {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .setting-label {
+            font-size: 13px;
+            color: #666;
+        }
+
+        .setting-input {
+            padding: 6px 10px;
+            border: 1px solid #d9d9d9;
+            border-radius: 6px;
+            font-size: 13px;
+            width: 100px;
+        }
+
+        /* 规划选项 */
+        .plan-options {
+            background: #fff;
+            border: 1px solid #e8e8e8;
+            border-radius: 12px;
+            padding: 12px;
+            margin-bottom: 10px;
+        }
+
+        .plan-option-title {
+            font-size: 12px;
+            color: #999;
+            margin-bottom: 8px;
+            font-weight: 500;
+        }
+
+        .plan-option-buttons {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+
+        .plan-option-buttons .btn {
+            padding: 10px;
+            font-size: 13px;
+            text-align: left;
+            position: relative;
+        }
+
+        .plan-option-buttons .btn::after {
+            content: '›';
+            position: absolute;
+            right: 12px;
+            font-size: 16px;
+            opacity: 0.6;
+        }
+
+        .plan-option-buttons .btn:hover::after {
+            opacity: 1;
+            transform: translateX(2px);
+            transition: all 0.2s;
+        }
+
+        .plan-option-buttons .btn:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+
+        .plan-option-buttons .btn:disabled::after {
+            display: none;
+        }
+
+        .toolbar-buttons {
+            display: flex;
+            gap: 10px;
+        }
+
+        .btn {
+            flex: 1;
+            padding: 12px;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            font-size: 14px;
+            font-weight: 500;
+            transition: all 0.3s;
+        }
+
+        .btn-primary {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+        }
+
+        .btn-primary:hover {
+            opacity: 0.9;
+            transform: translateY(-1px);
+            box-shadow: 0 4px 12px rgba(102, 126, 234, 0.4);
+        }
+
+        .btn-primary:disabled {
+            opacity: 0.6;
+            cursor: not-allowed;
+            transform: none;
+            box-shadow: none;
+        }
+
+        .btn-secondary {
+            background: #fff;
+            color: #666;
+            border: 1px solid #d9d9d9;
+        }
+
+        .btn-secondary:hover {
+            border-color: #667eea;
+            color: #667eea;
+        }
+
+        /* 地图区域 */
+        .map-container {
+            flex: 1;
+            position: relative;
+        }
+
+        #map {
+            width: 100%;
+            height: 100%;
+        }
+
+        /* 地图提示 */
+        .map-tip {
+            position: absolute;
+            top: 15px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(0,0,0,0.75);
+            color: white;
+            padding: 10px 20px;
+            border-radius: 20px;
+            font-size: 13px;
+            z-index: 500;
+            pointer-events: none;
+            backdrop-filter: blur(4px);
+        }
+
+        /* 弹窗 */
+        .modal {
+            display: none;
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0,0,0,0.5);
+            z-index: 2000;
+            justify-content: center;
+            align-items: center;
+            backdrop-filter: blur(4px);
+        }
+
+        .modal.active {
+            display: flex;
+        }
+
+        .modal-content {
+            background: white;
+            border-radius: 16px;
+            width: 480px;
+            max-width: 90%;
+            max-height: 85vh;
+            overflow: hidden;
+            box-shadow: 0 20px 60px rgba(0,0,0,0.3);
+            animation: modalSlideIn 0.3s ease;
+        }
+
+        @keyframes modalSlideIn {
+            from { opacity: 0; transform: translateY(-20px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        .modal-header {
+            padding: 20px;
+            border-bottom: 1px solid #e8e8e8;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+        }
+
+        .modal-header h3 {
+            font-size: 18px;
+            font-weight: 600;
+        }
+
+        .modal-close {
+            width: 32px;
+            height: 32px;
+            border: none;
+            background: rgba(255,255,255,0.2);
+            border-radius: 50%;
+            cursor: pointer;
+            font-size: 18px;
+            color: white;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: all 0.2s;
+        }
+
+        .modal-close:hover {
+            background: rgba(255,255,255,0.3);
+        }
+
+        .modal-body {
+            padding: 24px;
+            max-height: 60vh;
+            overflow-y: auto;
+        }
+
+        /* 交通方式选择 */
+        .transport-options {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 12px;
+            margin-bottom: 24px;
+        }
+
+        .transport-option {
+            padding: 16px 8px;
+            border: 2px solid #e8e8e8;
+            border-radius: 12px;
+            text-align: center;
+            cursor: pointer;
+            transition: all 0.3s;
+        }
+
+        .transport-option:hover {
+            border-color: #667eea;
+            background: rgba(102, 126, 234, 0.05);
+        }
+
+        .transport-option.selected {
+            border-color: #667eea;
+            background: rgba(102, 126, 234, 0.1);
+        }
+
+        .transport-option-icon {
+            font-size: 28px;
+            margin-bottom: 8px;
+        }
+
+        .transport-option-name {
+            font-size: 13px;
+            color: #666;
+            font-weight: 500;
+        }
+
+        .transport-option.selected .transport-option-name {
+            color: #667eea;
+        }
+
+        /* 路线详情 */
+        .route-details {
+            background: #f8f9fa;
+            border-radius: 12px;
+            padding: 20px;
+        }
+
+        .detail-header {
+            text-align: center;
+            padding-bottom: 16px;
+            border-bottom: 1px solid #e8e8e8;
+            margin-bottom: 16px;
+        }
+
+        .detail-route-name {
+            font-size: 16px;
+            font-weight: 600;
+            color: #333;
+            margin-bottom: 4px;
+        }
+
+        .detail-route-sub {
+            font-size: 13px;
+            color: #999;
+        }
+
+        .detail-grid {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 16px;
+            margin-bottom: 20px;
+        }
+
+        .detail-item {
+            text-align: center;
+            padding: 12px;
+            background: white;
+            border-radius: 8px;
+        }
+
+        .detail-label {
+            font-size: 12px;
+            color: #999;
+            margin-bottom: 4px;
+        }
+
+        .detail-value {
+            font-weight: 600;
+            color: #333;
+            font-size: 15px;
+        }
+
+        .detail-value.time {
+            color: #667eea;
+        }
+
+        /* 步骤列表 */
+        .steps-list {
+            margin-top: 20px;
+        }
+
+        .steps-title {
+            font-size: 14px;
+            font-weight: 600;
+            color: #333;
+            margin-bottom: 12px;
+        }
+
+        .step-item {
+            display: flex;
+            gap: 12px;
+            padding: 12px 0;
+            border-bottom: 1px solid #e8e8e8;
+        }
+
+        .step-item:last-child {
+            border-bottom: none;
+        }
+
+        .step-icon {
+            width: 28px;
+            height: 28px;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 12px;
+            flex-shrink: 0;
+            font-weight: 600;
+        }
+
+        .step-content {
+            flex: 1;
+        }
+
+        .step-instruction {
+            font-size: 14px;
+            color: #333;
+            margin-bottom: 4px;
+            line-height: 1.4;
+        }
+
+        .step-distance {
+            font-size: 12px;
+            color: #999;
+        }
+
+        /* 空状态 */
+        .empty-state {
+            text-align: center;
+            padding: 50px 20px;
+            color: #999;
+        }
+
+        .empty-state-icon {
+            font-size: 56px;
+            margin-bottom: 16px;
+        }
+
+        .empty-state-text {
+            font-size: 14px;
+            line-height: 1.6;
+        }
+
+        /* 提示信息 */
+        .toast {
+            position: fixed;
+            top: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: #333;
+            color: white;
+            padding: 12px 24px;
+            border-radius: 8px;
+            font-size: 14px;
+            z-index: 3000;
+            opacity: 0;
+            transition: all 0.3s;
+            pointer-events: none;
+        }
+
+        .toast.show {
+            opacity: 1;
+        }
+
+        /* 添加点位弹窗 */
+        .add-point-dialog {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 2500;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+
+        .dialog-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0,0,0,0.5);
+        }
+
+        .dialog-content {
+            position: relative;
+            background: white;
+            border-radius: 16px;
+            width: 400px;
+            max-width: 90%;
+            padding: 24px;
+            box-shadow: 0 20px 60px rgba(0,0,0,0.3);
+            animation: dialogSlideIn 0.3s ease;
+        }
+
+        .dialog-content h3 {
+            margin-bottom: 20px;
+            color: #333;
+            font-size: 18px;
+        }
+
+        .form-group {
+            margin-bottom: 16px;
+        }
+
+        .form-group label {
+            display: block;
+            margin-bottom: 6px;
+            font-size: 13px;
+            color: #666;
+            font-weight: 500;
+        }
+
+        .form-group input {
+            width: 100%;
+            padding: 12px;
+            border: 1px solid #d9d9d9;
+            border-radius: 8px;
+            font-size: 14px;
+            transition: all 0.3s;
+        }
+
+        .form-group input:focus {
+            outline: none;
+            border-color: #667eea;
+            box-shadow: 0 0 0 3px rgba(102, 126, 234, 0.1);
+        }
+
+        .coord-text {
+            font-size: 13px;
+            color: #999;
+            font-family: monospace;
+            background: #f5f5f5;
+            padding: 4px 8px;
+            border-radius: 4px;
+        }
+
+        .dialog-actions {
+            display: flex;
+            gap: 12px;
+            margin-top: 24px;
+        }
+
+        .dialog-actions .btn {
+            flex: 1;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <!-- 左侧面板 -->
+        <div class="sidebar">
+            <div class="header">
+                <h1>🗺️ 旅行路径规划器</h1>
+                <div class="search-filters">
+                    <div class="city-filter" title="输入城市可缩小搜索范围，如：北京、上海">
+                        <input type="text" id="cityInput" placeholder="城市（选填）" value="" />
+                    </div>
+                    <div class="search-box">
+                        <input type="text" id="searchInput" placeholder="搜索地点（如：天安门）" />
+                        <button onclick="searchPlaces()" id="searchBtn">搜索</button>
+                    </div>
+                </div>
+                <div class="search-results" id="searchResults"></div>
+            </div>
+
+            <div class="points-section">
+                <div class="section-title">
+                    <span>📍 规划点位</span>
+                    <span id="pointCount">0 个点位 · 拖拽可排序</span>
+                </div>
+                <div class="points-list" id="pointsList">
+                    <div class="empty-state">
+                        <div class="empty-state-icon">🎯</div>
+                        <div class="empty-state-text">
+                            搜索地点或点击地图<br>
+                            开始规划您的旅程
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="toolbar">
+                <div class="plan-options">
+                    <div class="plan-option-title">🚀 规划模式</div>
+                    <div class="plan-option-buttons">
+                        <button class="btn btn-primary" onclick="planRouteCircular()" id="planCircularBtn" title="自动调整点位顺序，形成环形路线">
+                            ⭕ 环线规划
+                        </button>
+                        <button class="btn btn-primary" onclick="planRouteOptimized()" id="planOptimizedBtn" title="自动调整点位顺序，形成最短不绕路路线">
+                            📍 不绕路规划
+                        </button>
+                        <button class="btn btn-primary" onclick="planRouteSequential()" id="planSequentialBtn" title="保持当前点位顺序，仅规划交通方式">
+                            🔢 按序规划
+                        </button>
+                    </div>
+                </div>
+                <div class="toolbar-buttons">
+                    <button class="btn btn-secondary" onclick="clearAllPoints()">🗑️ 清空</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- 地图区域 -->
+        <div class="map-container">
+            <div class="map-tip">💡 提示：点击地图可直接添加点位</div>
+            <div id="map"></div>
+        </div>
+    </div>
+
+    <!-- 路线详情弹窗 -->
+    <div class="modal" id="routeModal">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h3>🚗 路线详情</h3>
+                <button class="modal-close" onclick="closeModal()">&times;</button>
+            </div>
+            <div class="modal-body">
+                <div class="transport-options" id="transportOptions">
+                    <div class="transport-option" data-mode="driving" onclick="selectTransportMode('driving')">
+                        <div class="transport-option-icon">🚗</div>
+                        <div class="transport-option-name">驾车</div>
+                    </div>
+                    <div class="transport-option" data-mode="transit" onclick="selectTransportMode('transit')">
+                        <div class="transport-option-icon">🚌</div>
+                        <div class="transport-option-name">公交</div>
+                    </div>
+                    <div class="transport-option" data-mode="riding" onclick="selectTransportMode('riding')">
+                        <div class="transport-option-icon">🚴</div>
+                        <div class="transport-option-name">骑行</div>
+                    </div>
+                    <div class="transport-option" data-mode="walking" onclick="selectTransportMode('walking')">
+                        <div class="transport-option-icon">🚶</div>
+                        <div class="transport-option-name">步行</div>
+                    </div>
+                </div>
+
+                <div class="route-details" id="routeDetails">
+                    <!-- 动态填充 -->
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 提示信息 -->
+    <div class="toast" id="toast"></div>
+
+    <script>
+        // ==================== 配置 ====================
+        // ⚠️ 请替换为你自己的百度 AK
+        const BAIDU_AK = 'lR4F9cUWrVT1Ud1W2HGAuN5aCYBSDDmk';
+        
+        // ==================== 全局变量 ====================
+        let map = null;
+        let points = []; // 点位列表
+        let routes = {}; // 路线信息，key: "fromIndex-toIndex"
+        let currentEditingRoute = null; // 当前编辑的路线
+        let markers = []; // 地图标记
+        let routeLines = []; // 路线线条
+        let tempMarker = null; // 临时标记
+        let geocoder = null; // 地理编码器
+        let localSearch = null; // 本地搜索
+
+        const TRANSPORT_MODES = {
+            driving: { name: '驾车', icon: '🚗', color: '#1890ff', speed: 40 },
+            transit: { name: '公交', icon: '🚌', color: '#52c41a', speed: 25 },
+            riding: { name: '骑行', icon: '🚴', color: '#faad14', speed: 15 },
+            walking: { name: '步行', icon: '🚶', color: '#722ed1', speed: 5 }
+        };
+
+        // ==================== 初始化 ====================
+        document.addEventListener('DOMContentLoaded', function() {
+            loadData();
+            
+            // 搜索框回车事件
+            document.getElementById('searchInput').addEventListener('keypress', function(e) {
+                if (e.key === 'Enter') searchPlaces();
+            });
+            
+            // 等待百度地图API加载完成
+            waitForBMap();
+        });
+        
+        // 轮询等待百度地图API加载
+        function waitForBMap() {
+            let attempts = 0;
+            const maxAttempts = 50; // 最多等待5秒
+            
+            const checkInterval = setInterval(function() {
+                attempts++;
+                
+                if (typeof BMap !== 'undefined') {
+                    clearInterval(checkInterval);
+                    console.log('BMap已加载，正在初始化地图...');
+                    initMap();
+                } else if (attempts >= maxAttempts) {
+                    clearInterval(checkInterval);
+                    console.error('地图加载超时');
+                    showToast('地图加载失败，请检查网络或AK配置');
+                    
+                    // 显示备用提示
+                    document.getElementById('map').innerHTML = `
+                        <div style="display:flex;flex-direction:column;align-items:center;justify-content:center;height:100%;background:#f5f5f5;color:#666;text-align:center;padding:20px;">
+                            <div style="font-size:48px;margin-bottom:20px;">🗺️</div>
+                            <div style="font-size:16px;margin-bottom:10px;">地图加载失败</div>
+                            <div style="font-size:14px;color:#999;">
+                                可能原因：<br>
+                                1. 网络连接问题<br>
+                                2. 百度AK配置错误<br>
+                                3. 浏览器安全限制<br><br>
+                                建议：使用本地服务器运行<br>
+                                python -m http.server 8080
+                            </div>
+                        </div>
+                    `;
+                }
+            }, 100);
+        }
+
+        // 初始化地图
+        function initMap() {
+            console.log('正在初始化百度地图...');
+            
+            try {
+                // 初始化百度地图
+                map = new BMap.Map('map');
+                map.centerAndZoom(new BMap.Point(116.397428, 39.90923), 11); // 默认北京
+                map.enableScrollWheelZoom(true);
+                
+                console.log('地图初始化成功');
+                
+                // 添加地图控件
+                map.addControl(new BMap.NavigationControl());
+                map.addControl(new BMap.ScaleControl());
+                
+                // 初始化地理编码器
+                geocoder = new BMap.Geocoder();
+                
+                // 初始化搜索
+                localSearch = new BMap.LocalSearch(map, {
+                    renderOptions: { map: null, autoViewport: false },
+                    onSearchComplete: function(results) {
+                        handleSearchResults(results);
+                    }
+                });
+                localSearch.setLocation('全国');
+                
+                // 启用地图点击添加点位功能
+                map.addEventListener('click', function(e) {
+                    showAddPointDialog(e.point.lat, e.point.lng);
+                });
+                
+                // 如果有保存的点位，更新地图
+                if (points.length > 0) {
+                    updateMap();
+                }
+                
+                showToast('✅ 地图加载成功');
+            } catch (error) {
+                console.error('地图初始化失败:', error);
+                showToast('地图初始化失败: ' + error.message);
+            }
+        }
+
+        // ==================== 搜索功能（使用百度地图 API）====================
+        function searchPlaces() {
+            const keyword = document.getElementById('searchInput').value.trim();
+            const city = document.getElementById('cityInput').value.trim();
+            
+            if (!keyword) {
+                showToast('请输入搜索关键词');
+                return;
+            }
+
+            const searchBtn = document.getElementById('searchBtn');
+            const resultsContainer = document.getElementById('searchResults');
+            
+            searchBtn.disabled = true;
+            resultsContainer.innerHTML = '<div class="search-result-item"><div class="result-name">🔍 搜索中...</div></div>';
+
+            // 如果有城市筛选，设置城市
+            if (city) {
+                localSearch.setLocation(city);
+            } else {
+                localSearch.setLocation('全国');
+            }
+            
+            // 使用百度地图本地搜索
+            localSearch.search(keyword);
+        }
+
+        function handleSearchResults(results) {
+            const resultsContainer = document.getElementById('searchResults');
+            const searchBtn = document.getElementById('searchBtn');
+            const cityFilter = document.getElementById('cityInput').value.trim();
+            
+            resultsContainer.innerHTML = '';
+
+            if (results && results.getNumPois() > 0) {
+                const pois = [];
+                for (let i = 0; i < results.getNumPois(); i++) {
+                    const poi = results.getPoi(i);
+                    if (poi) {
+                        // 如果指定了城市，过滤只显示该城市的结果
+                        if (cityFilter) {
+                            const poiCity = poi.city || '';
+                            const poiAddress = poi.address || '';
+                            // 检查城市名是否匹配（支持模糊匹配）
+                            if (poiCity.includes(cityFilter) || 
+                                poiAddress.includes(cityFilter) ||
+                                isCityMatch(poiCity, cityFilter)) {
+                                pois.push(poi);
+                            }
+                        } else {
+                            pois.push(poi);
+                        }
+                    }
+                    // 最多显示5个结果
+                    if (pois.length >= 5) break;
+                }
+                
+                if (pois.length === 0) {
+                    resultsContainer.innerHTML = `<div class="search-result-item"><div class="result-name">❌ 未找到"${cityFilter}"的相关地点</div></div>`;
+                } else {
+                    pois.forEach(function(poi) {
+                        const resultItem = document.createElement('div');
+                        resultItem.className = 'search-result-item';
+                        resultItem.innerHTML = `
+                            <div class="result-name">${poi.title}</div>
+                            <div class="result-address">${poi.address || '暂无地址'}</div>
+                        `;
+                        resultItem.onclick = function() {
+                            addPoint({
+                                name: poi.title,
+                                address: poi.address || '',
+                                lng: poi.point.lng,
+                                lat: poi.point.lat
+                            });
+                            resultsContainer.innerHTML = '';
+                            document.getElementById('searchInput').value = '';
+                        };
+                        resultsContainer.appendChild(resultItem);
+                    });
+                }
+            } else {
+                resultsContainer.innerHTML = '<div class="search-result-item"><div class="result-name">❌ 未找到相关地点</div></div>';
+            }
+            
+            searchBtn.disabled = false;
+        }
+        
+        // 城市匹配辅助函数
+        function isCityMatch(poiCity, filterCity) {
+            // 处理常见城市别名
+            const cityAliases = {
+                '北京': ['北京', '北京市'],
+                '上海': ['上海', '上海市'],
+                '广州': ['广州', '广州市'],
+                '深圳': ['深圳', '深圳市'],
+                '杭州': ['杭州', '杭州市'],
+                '南京': ['南京', '南京市'],
+                '泉州': ['泉州', '泉州市']
+            };
+            
+            // 检查是否是别名匹配
+            for (let [key, aliases] of Object.entries(cityAliases)) {
+                if (filterCity.includes(key) || key.includes(filterCity)) {
+                    return aliases.some(alias => poiCity.includes(alias));
+                }
+            }
+            
+            return false;
+        }
+
+        // ==================== 地图点击添加点位 ====================
+        function showAddPointDialog(lat, lng) {
+            // 移除之前的临时标记
+            if (tempMarker) {
+                map.removeOverlay(tempMarker);
+            }
+            
+            // 添加临时标记
+            const point = new BMap.Point(lng, lat);
+            const icon = new BMap.Icon(
+                'https://api.map.baidu.com/images/markers.png',
+                new BMap.Size(23, 25),
+                { offset: new BMap.Size(10, 25), imageOffset: new BMap.Size(0, 0) }
+            );
+            tempMarker = new BMap.Marker(point, { icon: icon });
+            map.addOverlay(tempMarker);
+            
+            // 获取地址
+            let address = '';
+            let name = '自定义点位';
+            
+            geocoder.getLocation(point, function(result) {
+                if (result && result.address) {
+                    address = result.address;
+                    const comp = result.addressComponents;
+                    name = comp.building || comp.street || comp.district || '自定义点位';
+                }
+                
+                // 显示弹窗
+                const dialog = document.createElement('div');
+                dialog.className = 'add-point-dialog';
+                dialog.innerHTML = `
+                    <div class="dialog-overlay" onclick="closeAddPointDialog()"></div>
+                    <div class="dialog-content">
+                        <h3>📍 添加点位</h3>
+                        <div class="form-group">
+                            <label>点位名称</label>
+                            <input type="text" id="dialogPointName" value="${name}" placeholder="输入点位名称" />
+                        </div>
+                        <div class="form-group">
+                            <label>详细地址</label>
+                            <input type="text" id="dialogPointAddress" value="${address}" placeholder="输入地址" />
+                        </div>
+                        <div class="form-group">
+                            <label>经纬度坐标</label>
+                            <span class="coord-text">${lat.toFixed(6)}, ${lng.toFixed(6)}</span>
+                        </div>
+                        <div class="dialog-actions">
+                            <button class="btn btn-secondary" onclick="closeAddPointDialog()">取消</button>
+                            <button class="btn btn-primary" onclick="confirmAddPoint(${lat}, ${lng})">确认添加</button>
+                        </div>
+                    </div>
+                `;
+                document.body.appendChild(dialog);
+            });
+        }
+        
+        function closeAddPointDialog() {
+            const dialog = document.querySelector('.add-point-dialog');
+            if (dialog) dialog.remove();
+            if (tempMarker) {
+                map.removeOverlay(tempMarker);
+                tempMarker = null;
+            }
+        }
+        
+        function confirmAddPoint(lat, lng) {
+            const name = document.getElementById('dialogPointName').value.trim();
+            const address = document.getElementById('dialogPointAddress').value.trim();
+            
+            if (!name) {
+                showToast('请输入点位名称');
+                return;
+            }
+            
+            addPoint({
+                name: name,
+                address: address,
+                lng: lng,
+                lat: lat
+            });
+            
+            closeAddPointDialog();
+        }
+
+        // ==================== 点位管理 ====================
+        function addPoint(pointData) {
+            const point = {
+                id: Date.now() + Math.random(),
+                ...pointData,
+                order: points.length,
+                stayTime: 30 // 默认停留30分钟
+            };
+            points.push(point);
+            saveData();
+            updateUI();
+            updateMap();
+            showToast(`✅ 已添加：${pointData.name}`);
+        }
+
+        function removePoint(index) {
+            if (!confirm('确定要删除这个点位吗？')) return;
+            
+            points.splice(index, 1);
+            points.forEach((p, i) => p.order = i);
+            
+            // 清理相关路线缓存
+            const keysToDelete = Object.keys(routes).filter(key => {
+                const [from, to] = key.split('-').map(Number);
+                return from === index || to === index || from > index || to > index;
+            });
+            keysToDelete.forEach(key => delete routes[key]);
+            
+            saveData();
+            updateUI();
+            updateMap();
+        }
+
+        // 切换点位锚定状态
+        function toggleAnchor(index) {
+            points[index].anchored = !points[index].anchored;
+            saveData();
+            updateUI();
+            
+            if (points[index].anchored) {
+                showToast(`⚓ 已锚定：${points[index].name}（路径规划时不会移动）`);
+            } else {
+                showToast(`⚓ 已取消锚定：${points[index].name}`);
+            }
+        }
+
+        // 更新停留时间
+        function updateStayTime(index, minutes) {
+            let stayTime = parseInt(minutes) || 0;
+            // 确保停留时间不小于0
+            if (stayTime < 0) stayTime = 0;
+            // 确保停留时间不超过480分钟（8小时）
+            if (stayTime > 480) stayTime = 480;
+            
+            points[index].stayTime = stayTime;
+            saveData();
+            
+            // 更新路线时间计算
+            updateRouteTimes();
+            
+            showToast(`⏱️ ${points[index].name} 停留时间设为 ${stayTime} 分钟`);
+        }
+        
+        // 更新所有路线的时间（考虑停留时间）
+        function updateRouteTimes() {
+            // 标记需要重新计算时间的路线
+            // 实际计算在显示时进行
+        }
+
+        // 拖拽排序
+        let dragStartIndex = null;
+        let scrollInterval = null;
+        const SCROLL_SPEED = 10; // 滚动速度
+        const SCROLL_THRESHOLD = 50; // 触发滚动的边界距离（像素）
+
+        function initDragEvents() {
+            const container = document.querySelector('.points-section');
+            const cards = document.querySelectorAll('.point-card');
+            
+            cards.forEach((card, index) => {
+                card.draggable = true;
+                
+                card.addEventListener('dragstart', (e) => {
+                    dragStartIndex = index;
+                    card.classList.add('dragging');
+                    e.dataTransfer.effectAllowed = 'move';
+                });
+                
+                card.addEventListener('dragend', () => {
+                    card.classList.remove('dragging');
+                    dragStartIndex = null;
+                    stopAutoScroll();
+                });
+                
+                card.addEventListener('dragover', (e) => {
+                    e.preventDefault();
+                    e.dataTransfer.dropEffect = 'move';
+                    
+                    // 检测是否需要自动滚动
+                    handleAutoScroll(e, container);
+                });
+                
+                card.addEventListener('dragleave', () => {
+                    // 不需要立即停止，让dragover继续处理
+                });
+                
+                card.addEventListener('drop', (e) => {
+                    e.preventDefault();
+                    stopAutoScroll();
+                    
+                    if (dragStartIndex === null || dragStartIndex === index) return;
+                    
+                    const item = points[dragStartIndex];
+                    points.splice(dragStartIndex, 1);
+                    points.splice(index, 0, item);
+                    
+                    points.forEach((p, i) => p.order = i);
+                    routes = {};
+                    
+                    saveData();
+                    updateUI();
+                    updateMap();
+                });
+            });
+            
+            // 为容器添加dragover事件，处理卡片之间的区域
+            container.addEventListener('dragover', (e) => {
+                if (dragStartIndex !== null) {
+                    handleAutoScroll(e, container);
+                }
+            });
+            
+            container.addEventListener('dragleave', () => {
+                stopAutoScroll();
+            });
+            
+            container.addEventListener('drop', () => {
+                stopAutoScroll();
+            });
+        }
+        
+        // 处理自动滚动
+        function handleAutoScroll(e, container) {
+            if (!container) return;
+            
+            const rect = container.getBoundingClientRect();
+            const y = e.clientY;
+            
+            // 计算鼠标距离容器顶部和底部的距离
+            const distanceFromTop = y - rect.top;
+            const distanceFromBottom = rect.bottom - y;
+            
+            // 停止之前的滚动
+            stopAutoScroll();
+            
+            // 检测是否需要向上滚动（靠近顶部边界）
+            if (distanceFromTop < SCROLL_THRESHOLD && distanceFromTop > 0) {
+                startAutoScroll('up', container);
+            }
+            // 检测是否需要向下滚动（靠近底部边界）
+            else if (distanceFromBottom < SCROLL_THRESHOLD && distanceFromBottom > 0) {
+                startAutoScroll('down', container);
+            }
+        }
+        
+        // 开始自动滚动
+        function startAutoScroll(direction, container) {
+            if (scrollInterval) return;
+            
+            scrollInterval = setInterval(() => {
+                if (direction === 'up') {
+                    container.scrollTop -= SCROLL_SPEED;
+                } else {
+                    container.scrollTop += SCROLL_SPEED;
+                }
+            }, 16); // 约60fps
+        }
+        
+        // 停止自动滚动
+        function stopAutoScroll() {
+            if (scrollInterval) {
+                clearInterval(scrollInterval);
+                scrollInterval = null;
+            }
+        }
+
+        // ==================== 数据管理 ====================
+        function saveData() {
+            const data = {
+                points: points,
+                routes: routes
+            };
+            localStorage.setItem('travelPlannerData', JSON.stringify(data));
+        }
+
+        function loadData() {
+            const saved = localStorage.getItem('travelPlannerData');
+            if (saved) {
+                try {
+                    const data = JSON.parse(saved);
+                    points = data.points || [];
+                    routes = data.routes || {};
+                    updateUI();
+                    updateMap();
+                } catch (e) {
+                    console.error('加载数据失败:', e);
+                }
+            }
+        }
+
+        function clearAllPoints() {
+            if (points.length === 0) return;
+            if (!confirm('确定要清空所有点位和路线吗？')) return;
+            
+            points = [];
+            routes = {};
+            saveData();
+            updateUI();
+            updateMap();
+            showToast('🗑️ 已清空所有点位');
+        }
+
+        // ==================== UI 更新 ====================
+        function updateUI() {
+            const list = document.getElementById('pointsList');
+            const count = points.length;
+            document.getElementById('pointCount').textContent = `${count} 个点位${count > 1 ? ' · 拖拽可排序' : ''}`;
+
+            if (points.length === 0) {
+                list.innerHTML = `
+                    <div class="empty-state">
+                        <div class="empty-state-icon">🎯</div>
+                        <div class="empty-state-text">
+                            搜索地点或点击地图<br>
+                            开始规划您的旅程
+                        </div>
+                    </div>
+                `;
+                return;
+            }
+
+            list.innerHTML = '';
+            points.forEach((point, index) => {
+                const card = document.createElement('div');
+                const isAnchored = point.anchored === true;
+                const stayTime = point.stayTime || 30; // 默认30分钟
+                card.className = 'point-card';
+                card.innerHTML = `
+                    <button class="point-anchor ${isAnchored ? 'anchored' : ''}" onclick="toggleAnchor(${index})" title="${isAnchored ? '🔒 已锚定（点击取消锚定）' : '🔓 未锚定（点击锚定此点位）'}"></button>
+                    <div class="point-number">${index + 1}</div>
+                    <div class="point-info">
+                        <div class="point-name">${point.name}</div>
+                        <div class="point-address">${point.address || '未命名位置'}</div>
+                    </div>
+                    <div class="point-stay">
+                        <label>⏱️ 停留</label>
+                        <input type="number" min="0" value="${stayTime}" onchange="updateStayTime(${index}, this.value)" title="在该点位的停留时间（分钟）"> <span>分钟</span>
+                    </div>
+                    <div class="point-actions">
+                        <button onclick="removePoint(${index})" title="删除">🗑️</button>
+                    </div>
+                `;
+                list.appendChild(card);
+
+                // 路线段
+                if (index < points.length - 1) {
+                    const routeKey = `${index}-${index + 1}`;
+                    const route = routes[routeKey];
+                    const hasRoute = route && route.duration;
+                    
+                    const segment = document.createElement('div');
+                    segment.className = 'route-segment';
+                    segment.innerHTML = `
+                        <div class="route-line ${hasRoute ? 'has-route' : ''}"></div>
+                        <div class="route-info" onclick="openRouteModal(${index}, ${index + 1})">
+                            <span class="transport-icon">${hasRoute ? TRANSPORT_MODES[route.mode].icon : '⚡'}</span>
+                            <span>${hasRoute ? formatDuration(route.duration) : '点击规划'}</span>
+                        </div>
+                    `;
+                    list.appendChild(segment);
+                }
+            });
+
+            initDragEvents();
+        }
+
+        function formatDuration(seconds) {
+            if (!seconds || seconds <= 0) return '--';
+            if (seconds < 60) return `${Math.round(seconds)}秒`;
+            if (seconds < 3600) return `${Math.ceil(seconds / 60)}分钟`;
+            const hours = Math.floor(seconds / 3600);
+            const mins = Math.ceil((seconds % 3600) / 60);
+            return mins > 0 ? `${hours}小时${mins}分` : `${hours}小时`;
+        }
+
+        function formatDistance(meters) {
+            if (!meters || meters <= 0) return '--';
+            if (meters < 1000) return `${Math.round(meters)}米`;
+            return `${(meters / 1000).toFixed(1)}公里`;
+        }
+
+        function formatTime(date) {
+            if (!date) return '--:--';
+            return date.toTimeString().slice(0, 5);
+        }
+        
+        // 从分钟数格式化时间（假设从08:00开始）
+        function formatTimeFromMinutes(minutesFromStart) {
+            const startHour = 8; // 默认8点开始
+            const totalMinutes = startHour * 60 + minutesFromStart;
+            const hours = Math.floor(totalMinutes / 60) % 24;
+            const mins = totalMinutes % 60;
+            return `${hours.toString().padStart(2, '0')}:${mins.toString().padStart(2, '0')}`;
+        }
+
+        // ==================== 地图更新 ====================
+        function updateMap() {
+            // 如果地图未初始化，跳过
+            if (!map) {
+                console.log('地图尚未初始化，跳过更新');
+                return;
+            }
+            
+            // 清除现有标记和线路
+            markers.forEach(m => map.removeOverlay(m));
+            routeLines.forEach(l => map.removeOverlay(l));
+            markers = [];
+            routeLines = [];
+
+            if (points.length === 0) {
+                map.centerAndZoom(new BMap.Point(116.397428, 39.90923), 11);
+                return;
+            }
+
+            // 添加标记
+            points.forEach((point, index) => {
+                const pt = new BMap.Point(point.lng, point.lat);
+                
+                // 创建带数字的标签
+                const label = new BMap.Label((index + 1).toString(), {
+                    offset: new BMap.Size(-15, -35)
+                });
+                label.setStyle({
+                    background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
+                    color: 'white',
+                    padding: '4px 10px',
+                    borderRadius: '50%',
+                    fontSize: '14px',
+                    fontWeight: '600',
+                    border: '2px solid white',
+                    boxShadow: '0 2px 6px rgba(0,0,0,0.3)'
+                });
+                
+                const marker = new BMap.Marker(pt);
+                marker.setLabel(label);
+                
+                // 添加名称标签
+                const nameLabel = new BMap.Label(point.name, {
+                    offset: new BMap.Size(-30, 10)
+                });
+                nameLabel.setStyle({
+                    background: 'rgba(255,255,255,0.95)',
+                    padding: '6px 10px',
+                    borderRadius: '6px',
+                    fontSize: '13px',
+                    color: '#333',
+                    boxShadow: '0 2px 8px rgba(0,0,0,0.15)',
+                    border: '1px solid #e8e8e8',
+                    whiteSpace: 'nowrap'
+                });
+                
+                map.addOverlay(marker);
+                map.addOverlay(nameLabel);
+                markers.push(marker);
+                markers.push(nameLabel);
+            });
+
+            // 绘制路线
+            Object.keys(routes).forEach(key => {
+                const route = routes[key];
+                if (route && route.path && route.path.length > 0) {
+                    const points_arr = route.path.map(p => new BMap.Point(p[0], p[1]));
+                    
+                    const polyline = new BMap.Polyline(points_arr, {
+                        strokeColor: TRANSPORT_MODES[route.mode]?.color || '#1890ff',
+                        strokeWeight: 5,
+                        strokeOpacity: 0.8,
+                        strokeStyle: route.mode === 'transit' ? 'dashed' : 'solid'
+                    });
+                    
+                    map.addOverlay(polyline);
+                    routeLines.push(polyline);
+                }
+            });
+
+            // 调整视野
+            if (markers.length > 0) {
+                const bounds = new BMap.Bounds();
+                points.forEach(p => bounds.extend(new BMap.Point(p.lng, p.lat)));
+                map.setViewport(bounds);
+            }
+        }
+
+        // ==================== 三种规划模式 ====================
+        
+        // 1. 环线规划（考虑锚定点）
+        async function planRouteCircular() {
+            if (points.length < 3) {
+                showToast('环线规划至少需要3个点位');
+                return;
+            }
+
+            const btn = document.getElementById('planCircularBtn');
+            btn.disabled = true;
+            showToast('⭕ 正在进行环线规划...');
+
+            try {
+                routes = {};
+                const distanceMatrix = await calculateDistanceMatrix();
+                const optimizedOrder = solveCircularTSPWithAnchors(distanceMatrix);
+                
+                const newPoints = optimizedOrder.map(idx => points[idx]);
+                points = newPoints;
+                points.forEach((p, i) => p.order = i);
+                
+                for (let i = 0; i < points.length; i++) {
+                    const nextIndex = (i + 1) % points.length;
+                    await planRouteAsync(i, nextIndex, 'driving');
+                }
+                
+                saveData();
+                updateUI();
+                updateMap();
+                showToast('✅ 环线规划完成！已返回起点形成闭环');
+            } catch (error) {
+                console.error('环线规划失败:', error);
+                showToast('⚠️ 环线规划失败，请检查 AK 配置');
+            } finally {
+                btn.disabled = false;
+            }
+        }
+
+        // 2. 不绕路规划（考虑锚定点）
+        async function planRouteOptimized() {
+            if (points.length < 2) {
+                showToast('至少需要2个点位');
+                return;
+            }
+
+            const btn = document.getElementById('planOptimizedBtn');
+            btn.disabled = true;
+            showToast('📍 正在进行最短路径规划...');
+
+            try {
+                routes = {};
+                const distanceMatrix = await calculateDistanceMatrix();
+                const optimizedOrder = solveShortestPathWithAnchors(distanceMatrix);
+                
+                const newPoints = optimizedOrder.map(idx => points[idx]);
+                points = newPoints;
+                points.forEach((p, i) => p.order = i);
+                
+                for (let i = 0; i < points.length - 1; i++) {
+                    await planRouteAsync(i, i + 1, 'driving');
+                }
+                
+                saveData();
+                updateUI();
+                updateMap();
+                showToast('✅ 最短路径规划完成！');
+            } catch (error) {
+                console.error('最短路径规划失败:', error);
+                showToast('⚠️ 路径规划失败，请检查 AK 配置');
+            } finally {
+                btn.disabled = false;
+            }
+        }
+
+        // 3. 按序规划
+        async function planRouteSequential() {
+            if (points.length < 2) {
+                showToast('至少需要2个点位');
+                return;
+            }
+
+            const btn = document.getElementById('planSequentialBtn');
+            btn.disabled = true;
+            showToast('🔢 正在按当前顺序规划路线...');
+
+            try {
+                for (let i = 0; i < points.length - 1; i++) {
+                    const key = `${i}-${i + 1}`;
+                    const mode = routes[key]?.mode || 'driving';
+                    await planRouteAsync(i, i + 1, mode);
+                }
+                
+                saveData();
+                updateUI();
+                updateMap();
+                showToast('✅ 按序规划完成！');
+            } catch (error) {
+                console.error('按序规划失败:', error);
+                showToast('⚠️ 规划失败，请检查 AK 配置');
+            } finally {
+                btn.disabled = false;
+            }
+        }
+
+        // 计算距离矩阵
+        async function calculateDistanceMatrix() {
+            const n = points.length;
+            const matrix = Array(n).fill(null).map(() => Array(n).fill(0));
+            
+            for (let i = 0; i < n; i++) {
+                for (let j = i + 1; j < n; j++) {
+                    const dist = calculateDistance(points[i], points[j]);
+                    matrix[i][j] = dist;
+                    matrix[j][i] = dist;
+                }
+            }
+            
+            return matrix;
+        }
+
+        function calculateDistance(p1, p2) {
+            const R = 6371000;
+            const dLat = (p2.lat - p1.lat) * Math.PI / 180;
+            const dLon = (p2.lng - p1.lng) * Math.PI / 180;
+            const a = Math.sin(dLat/2) * Math.sin(dLat/2) +
+                      Math.cos(p1.lat * Math.PI / 180) * Math.cos(p2.lat * Math.PI / 180) *
+                      Math.sin(dLon/2) * Math.sin(dLon/2);
+            const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+            return R * c;
+        }
+
+        // 基础TSP算法（不考虑锚定点）
+        function solveCircularTSP(matrix) {
+            const n = matrix.length;
+            const visited = new Array(n).fill(false);
+            const order = [0];
+            visited[0] = true;
+            
+            for (let i = 0; i < n - 1; i++) {
+                const current = order[order.length - 1];
+                let nearest = -1;
+                let minDist = Infinity;
+                
+                for (let j = 0; j < n; j++) {
+                    if (!visited[j] && matrix[current][j] < minDist) {
+                        minDist = matrix[current][j];
+                        nearest = j;
+                    }
+                }
+                
+                if (nearest !== -1) {
+                    order.push(nearest);
+                    visited[nearest] = true;
+                }
+            }
+            
+            return order;
+        }
+
+        function solveShortestPath(matrix, start) {
+            return solveCircularTSP(matrix);
+        }
+
+        // 考虑锚定点的TSP算法（环线规划）
+        // 策略：锚定点保持绝对位置（前N个位置），未锚定点填充剩余位置
+        function solveCircularTSPWithAnchors(matrix) {
+            const n = matrix.length;
+            
+            // 分离锚定点和未锚定点
+            const anchoredIndices = [];
+            const unanchoredIndices = [];
+            for (let i = 0; i < n; i++) {
+                if (points[i].anchored) {
+                    anchoredIndices.push(i);
+                } else {
+                    unanchoredIndices.push(i);
+                }
+            }
+            
+            // 如果没有锚定点，使用普通TSP
+            if (anchoredIndices.length === 0) {
+                return solveCircularTSP(matrix);
+            }
+            
+            // 如果全部锚定，直接返回原顺序
+            if (unanchoredIndices.length === 0) {
+                return Array.from({length: n}, (_, i) => i);
+            }
+            
+            // 创建结果数组
+            const result = new Array(n).fill(null);
+            
+            // 第一步：固定锚定点的位置（保持原有顺序，放在前N个位置）
+            for (let i = 0; i < anchoredIndices.length; i++) {
+                result[i] = anchoredIndices[i];
+            }
+            
+            // 第二步：将未锚定点分配到剩余位置，使环线总距离最短
+            const remainingPositions = [];
+            for (let i = anchoredIndices.length; i < n; i++) {
+                remainingPositions.push(i);
+            }
+            
+            // 使用贪心算法：每次选择使得当前路径成本最小的未锚定点
+            let usedUnanchored = [];
+            
+            while (usedUnanchored.length < unanchoredIndices.length) {
+                let bestPoint = null;
+                let bestPos = null;
+                let minCost = Infinity;
+                
+                for (let point of unanchoredIndices) {
+                    if (usedUnanchored.includes(point)) continue;
+                    
+                    for (let pos of remainingPositions) {
+                        if (result[pos] !== null) continue;
+                        
+                        // 计算将该点放在此位置的成本
+                        let cost = 0;
+                        
+                        // 前一个点
+                        let prevIdx = pos - 1;
+                        if (prevIdx >= 0 && result[prevIdx] !== null) {
+                            cost += matrix[result[prevIdx]][point];
+                        }
+                        
+                        // 后一个点（可能是锚定点）
+                        let nextIdx = pos + 1;
+                        if (nextIdx < n && result[nextIdx] !== null) {
+                            cost += matrix[point][result[nextIdx]];
+                        }
+                        
+                        // 如果是最后一个未锚定点，考虑环线回到起点的成本
+                        if (usedUnanchored.length === unanchoredIndices.length - 1) {
+                            // 找到最后一个非空位置
+                            let lastIdx = n - 1;
+                            while (lastIdx >= 0 && result[lastIdx] === null) lastIdx--;
+                            if (lastIdx >= 0 && result[0] !== null) {
+                                cost += matrix[result[lastIdx]][result[0]];
+                            }
+                        }
+                        
+                        if (cost < minCost) {
+                            minCost = cost;
+                            bestPoint = point;
+                            bestPos = pos;
+                        }
+                    }
+                }
+                
+                if (bestPoint !== null && bestPos !== null) {
+                    result[bestPos] = bestPoint;
+                    usedUnanchored.push(bestPoint);
+                } else {
+                    break;
+                }
+            }
+            
+            // 填充任何剩余位置
+            for (let pos of remainingPositions) {
+                if (result[pos] === null) {
+                    for (let point of unanchoredIndices) {
+                        if (!usedUnanchored.includes(point)) {
+                            result[pos] = point;
+                            usedUnanchored.push(point);
+                            break;
+                        }
+                    }
+                }
+            }
+            
+            return result;
+        }
+
+        // 考虑锚定点的最短路径算法
+        // 策略：锚定点保持绝对位置不变，未锚定点插入到最优位置
+        function solveShortestPathWithAnchors(matrix) {
+            const n = matrix.length;
+            
+            // 分离锚定点和未锚定点
+            const anchoredIndices = [];
+            const unanchoredIndices = [];
+            for (let i = 0; i < n; i++) {
+                if (points[i].anchored) {
+                    anchoredIndices.push(i);
+                } else {
+                    unanchoredIndices.push(i);
+                }
+            }
+            
+            // 如果没有锚定点，使用普通算法
+            if (anchoredIndices.length === 0) {
+                return solveShortestPath(matrix, 0);
+            }
+            
+            // 如果全部锚定，返回原顺序
+            if (unanchoredIndices.length === 0) {
+                return Array.from({length: n}, (_, i) => i);
+            }
+            
+            // 创建结果数组，初始为空槽
+            const result = new Array(n).fill(null);
+            
+            // 第一步：固定锚定点的位置（保持原有顺序）
+            for (let i = 0; i < anchoredIndices.length; i++) {
+                result[i] = anchoredIndices[i];
+            }
+            
+            // 第二步：将未锚定点插入到剩余位置中
+            // 剩余位置数 = n - anchoredIndices.length
+            const remainingPositions = [];
+            for (let i = anchoredIndices.length; i < n; i++) {
+                remainingPositions.push(i);
+            }
+            
+            // 使用贪心算法将未锚定点分配到剩余位置
+            // 目标：使得相邻点之间的距离总和最小
+            let currentIdx = 0; // 当前结果数组中最后一个已填充的索引
+            
+            while (unanchoredIndices.length > 0) {
+                let bestUnanchoredIdx = -1;
+                let bestPosition = -1;
+                let minCost = Infinity;
+                
+                // 对于每个未锚定点，尝试插入到每个剩余位置
+                for (let i = 0; i < unanchoredIndices.length; i++) {
+                    const unanchoredPoint = unanchoredIndices[i];
+                    
+                    for (let pos of remainingPositions) {
+                        // 计算将该点插入此位置的成本
+                        let cost = 0;
+                        
+                        // 找前一个点（可能是锚定点或已插入的未锚定点）
+                        let prevIdx = pos - 1;
+                        while (prevIdx >= 0 && result[prevIdx] === null) prevIdx--;
+                        if (prevIdx >= 0) {
+                            cost += matrix[result[prevIdx]][unanchoredPoint];
+                        }
+                        
+                        // 找后一个点（可能是锚定点）
+                        let nextIdx = pos + 1;
+                        while (nextIdx < n && result[nextIdx] === null) nextIdx++;
+                        if (nextIdx < n && result[nextIdx] !== null) {
+                            cost += matrix[unanchoredPoint][result[nextIdx]];
+                        }
+                        
+                        if (cost < minCost) {
+                            minCost = cost;
+                            bestUnanchoredIdx = i;
+                            bestPosition = pos;
+                        }
+                    }
+                }
+                
+                // 插入最优选择
+                if (bestUnanchoredIdx !== -1) {
+                    result[bestPosition] = unanchoredIndices[bestUnanchoredIdx];
+                    unanchoredIndices.splice(bestUnanchoredIdx, 1);
+                    remainingPositions.splice(remainingPositions.indexOf(bestPosition), 1);
+                } else {
+                    // 无法找到最优，直接填充剩余
+                    break;
+                }
+            }
+            
+            // 填充任何剩余位置（不应该发生，但为了安全）
+            for (let pos of remainingPositions) {
+                if (result[pos] === null && unanchoredIndices.length > 0) {
+                    result[pos] = unanchoredIndices.shift();
+                }
+            }
+            
+            return result;
+        }
+
+        // ==================== 路线规划（使用百度地图 API）====================
+        async function planRouteAsync(fromIndex, toIndex, mode) {
+            const from = points[fromIndex];
+            const to = points[toIndex];
+            const key = `${fromIndex}-${toIndex}`;
+
+            return new Promise((resolve, reject) => {
+                const fromPoint = new BMap.Point(from.lng, from.lat);
+                const toPoint = new BMap.Point(to.lng, to.lat);
+                
+                let routeSearcher;
+                
+                const searchComplete = function(results) {
+                    if (routeSearcher.getStatus() == BMAP_STATUS_SUCCESS) {
+                        const plan = results.getPlan(0);
+                        const route = plan.getRoute(0);
+                        
+                        let path = [];
+                        if (route && route.getPath) {
+                            const pts = route.getPath();
+                            path = pts.map(p => [p.lng, p.lat]);
+                        }
+                        
+                        // 获取详细步骤
+                        let steps = [];
+                        const numRoutes = plan.getNumRoutes();
+                        for (let i = 0; i < numRoutes; i++) {
+                            const r = plan.getRoute(i);
+                            if (r.getNumSteps) {
+                                for (let j = 0; j < r.getNumSteps(); j++) {
+                                    const step = r.getStep(j);
+                                    steps.push({
+                                        instruction: step.getDescription(),
+                                        distance: step.getDistance(),
+                                        duration: 0
+                                    });
+                                }
+                            }
+                        }
+                        
+                        let duration = plan.getDuration();
+                        let distance = plan.getDistance();
+                        
+                        // 百度返回的是字符串，需要转换
+                        duration = parseInt(duration) || 0;
+                        distance = parseInt(distance) || 0;
+                        
+                        // 数据校验
+                        const expectedDuration = (distance / 1000 / TRANSPORT_MODES[mode].speed) * 3600;
+                        if (duration < expectedDuration * 0.3 || duration > expectedDuration * 3) {
+                            console.warn(`${mode}时间异常，使用估算值:`, { api: duration, estimated: expectedDuration });
+                            duration = expectedDuration;
+                        }
+                        
+                        routes[key] = {
+                            mode: mode,
+                            duration: duration,
+                            distance: distance,
+                            path: path,
+                            steps: steps
+                        };
+                        
+                        console.log(`路线 ${key} 规划完成:`, routes[key]);
+                        resolve();
+                    } else {
+                        reject(new Error('路线规划失败'));
+                    }
+                };
+                
+                // 百度地图策略常量（避免使用undefined的枚举）
+                const DRIVING_POLICY_LEAST_TIME = 0;
+                const TRANSIT_POLICY_LEAST_TIME = 0;
+                
+                switch (mode) {
+                    case 'driving':
+                        routeSearcher = new BMap.DrivingRoute(map, {
+                            renderOptions: { map: null, autoViewport: false },
+                            onSearchComplete: searchComplete,
+                            policy: DRIVING_POLICY_LEAST_TIME
+                        });
+                        routeSearcher.search(fromPoint, toPoint);
+                        break;
+                    case 'transit':
+                        routeSearcher = new BMap.TransitRoute(map, {
+                            renderOptions: { map: null, autoViewport: false },
+                            onSearchComplete: searchComplete,
+                            policy: TRANSIT_POLICY_LEAST_TIME
+                        });
+                        routeSearcher.search(fromPoint, toPoint);
+                        break;
+                    case 'walking':
+                        routeSearcher = new BMap.WalkingRoute(map, {
+                            renderOptions: { map: null, autoViewport: false },
+                            onSearchComplete: searchComplete
+                        });
+                        routeSearcher.search(fromPoint, toPoint);
+                        break;
+                    case 'riding':
+                        routeSearcher = new BMap.RidingRoute(map, {
+                            renderOptions: { map: null, autoViewport: false },
+                            onSearchComplete: searchComplete
+                        });
+                        routeSearcher.search(fromPoint, toPoint);
+                        break;
+                    default:
+                        routeSearcher = new BMap.DrivingRoute(map, {
+                            renderOptions: { map: null, autoViewport: false },
+                            onSearchComplete: searchComplete
+                        });
+                        routeSearcher.search(fromPoint, toPoint);
+                }
+            });
+        }
+
+        // ==================== 路线详情弹窗 ====================
+        function openRouteModal(fromIndex, toIndex) {
+            currentEditingRoute = { from: fromIndex, to: toIndex };
+            const key = `${fromIndex}-${toIndex}`;
+            const route = routes[key];
+            const fromPoint = points[fromIndex];
+            const toPoint = points[toIndex];
+
+            document.querySelectorAll('.transport-option').forEach(opt => {
+                opt.classList.remove('selected');
+            });
+            const currentMode = route?.mode || 'driving';
+            document.querySelector(`[data-mode="${currentMode}"]`)?.classList.add('selected');
+
+            const detailsDiv = document.getElementById('routeDetails');
+            
+            if (route && route.duration) {
+                const duration = Number(route.duration);
+                const distance = Number(route.distance);
+                
+                // 计算累计时间（包括路线时间和停留时间）
+                let travelSecondsBefore = 0;
+                let stayMinutesBefore = 0;
+                for (let i = 0; i < fromIndex; i++) {
+                    const prevKey = `${i}-${i + 1}`;
+                    if (routes[prevKey] && routes[prevKey].duration) {
+                        travelSecondsBefore += Number(routes[prevKey].duration);
+                    }
+                    // 加上前续点位的停留时间（最后一个点位除外）
+                    if (points[i] && points[i].stayTime) {
+                        stayMinutesBefore += points[i].stayTime;
+                    }
+                }
+                
+                const totalSecondsBefore = travelSecondsBefore + (stayMinutesBefore * 60);
+                
+                // 当前点位停留时间
+                const currentStayTime = fromPoint.stayTime || 0;
+                
+                // 格式化时间显示
+                const arrivalTimeStr = formatTimeFromMinutes(Math.floor(totalSecondsBefore / 60));
+                const departureTimeStr = formatTimeFromMinutes(Math.floor(totalSecondsBefore / 60) + currentStayTime);
+                const nextArrivalTimeStr = formatTimeFromMinutes(Math.floor((totalSecondsBefore + duration) / 60));
+
+                // 检查数据合理性
+                const expectedTime = (distance / 1000 / TRANSPORT_MODES[route.mode].speed) * 3600;
+                const isReasonable = duration >= expectedTime * 0.5 && duration <= expectedTime * 2;
+                const warningText = !isReasonable ? `<div style="color:#ff4d4f;font-size:12px;margin-bottom:8px;">⚠️ 时间数据可能异常</div>` : '';
+                
+                // 停留时间显示文本
+                const stayTimeText = currentStayTime > 0 ? `⏱️ 停留 ${currentStayTime} 分钟` : '';
+
+                detailsDiv.innerHTML = `
+                    <div class="detail-header">
+                        <div class="detail-route-name">${fromPoint.name} ➜ ${toPoint.name}</div>
+                        <div class="detail-route-sub">${TRANSPORT_MODES[route.mode].icon} ${TRANSPORT_MODES[route.mode].name} · ${formatDistance(distance)} ${stayTimeText ? '· ' + stayTimeText : ''}</div>
+                        ${warningText}
+                    </div>
+                    <div class="detail-grid">
+                        <div class="detail-item">
+                            <div class="detail-label">预计用时</div>
+                            <div class="detail-value">${formatDuration(duration)}</div>
+                        </div>
+                        <div class="detail-item">
+                            <div class="detail-label">总距离</div>
+                            <div class="detail-value">${formatDistance(distance)}</div>
+                        </div>
+                        <div class="detail-item">
+                            <div class="detail-label">到达时间</div>
+                            <div class="detail-value time">${arrivalTimeStr}</div>
+                        </div>
+                        <div class="detail-item">
+                            <div class="detail-label">出发时间</div>
+                            <div class="detail-value time">${departureTimeStr}</div>
+                        </div>
+                        <div class="detail-item">
+                            <div class="detail-label">到达下一点</div>
+                            <div class="detail-value time">${nextArrivalTimeStr}</div>
+                        </div>
+                        <div class="detail-item">
+                            <div class="detail-label">累计用时</div>
+                            <div class="detail-value">${formatDuration(totalSecondsBefore + duration)}</div>
+                        </div>
+                    </div>
+                    ${generateStepsHTML(route.steps, route.mode)}
+                `;
+            } else {
+                detailsDiv.innerHTML = `
+                    <div class="detail-header">
+                        <div class="detail-route-name">${fromPoint.name} ➜ ${toPoint.name}</div>
+                        <div class="detail-route-sub">选择上方交通方式进行规划</div>
+                    </div>
+                    <div class="empty-state" style="padding: 30px;">
+                        <div class="empty-state-icon">🚗</div>
+                        <div class="empty-state-text">点击上方交通方式<br>规划这段路线</div>
+                    </div>
+                `;
+            }
+
+            document.getElementById('routeModal').classList.add('active');
+        }
+
+        function generateStepsHTML(steps, mode) {
+            if (!steps || steps.length === 0) return '';
+
+            let html = '<div class="steps-list">';
+            html += '<div class="steps-title">🧭 详细指引</div>';
+
+            steps.forEach((step, index) => {
+                html += `
+                    <div class="step-item">
+                        <div class="step-icon">${index + 1}</div>
+                        <div class="step-content">
+                            <div class="step-instruction">${step.instruction || '前进'}</div>
+                            <div class="step-distance">${formatDistance(step.distance)}</div>
+                        </div>
+                    </div>
+                `;
+            });
+
+            html += '</div>';
+            return html;
+        }
+
+        function closeModal() {
+            document.getElementById('routeModal').classList.remove('active');
+            currentEditingRoute = null;
+        }
+
+        async function selectTransportMode(mode) {
+            if (!currentEditingRoute) return;
+
+            document.querySelectorAll('.transport-option').forEach(opt => {
+                opt.classList.remove('selected');
+            });
+            document.querySelector(`[data-mode="${mode}"]`)?.classList.add('selected');
+
+            const { from, to } = currentEditingRoute;
+            showToast('🔄 正在重新规划路线...');
+            
+            try {
+                await planRouteAsync(from, to, mode);
+                saveData();
+                updateUI();
+                updateMap();
+                openRouteModal(from, to);
+            } catch (error) {
+                showToast('⚠️ 路线规划失败，请检查 AK 配置');
+            }
+        }
+
+        // ==================== 工具函数 ====================
+        function showToast(message) {
+            const toast = document.getElementById('toast');
+            toast.textContent = message;
+            toast.classList.add('show');
+            setTimeout(() => {
+                toast.classList.remove('show');
+            }, 3000);
+        }
+
+        // 点击弹窗外部关闭
+        document.getElementById('routeModal').addEventListener('click', function(e) {
+            if (e.target === this) closeModal();
+        });
+    </script>
+</body>
+</html>
